@@ -1,18 +1,3 @@
-# =============================================================================
-#  Практическая №2 — вариант 3: RAG + векторная БД
-#  Сервис поиска ответов по регламентам/инструкциям (PDF, DOCX, вики-страницы).
-#
-#  Профили (необязательные части стека):
-#    (без профиля)  ядро: источники -> CDC -> шина -> lakehouse -> векторный поиск -> API
-#    search         OpenSearch (BM25 для гибридного поиска, продакшн-вариант)
-#    ml             Text Embeddings Inference (реальная модель эмбеддингов)
-#    llm            Ollama (генерация ответа)
-#    obs            Prometheus + Grafana (наблюдаемость пайплайна и качества)
-#
-#  Запуск ядра:            docker compose up -d
-#  Запуск с ML и поиском:  docker compose --profile ml --profile search up -d
-# =============================================================================
-
 name: rag-doc-search
 
 x-rag-env: &rag-env
@@ -42,10 +27,6 @@ x-rag-env: &rag-env
 
 services:
 
-  # ---------------------------------------------------------------------------
-  # ИСТОЧНИК 1 (источник + слой SCD2). PostgreSQL с pgvector.
-  # wal_level=logical нужен для логического декодирования (Debezium, pgoutput).
-  # ---------------------------------------------------------------------------
   postgres:
     image: pgvector/pgvector:pg16
     container_name: rag_postgres
@@ -76,9 +57,6 @@ services:
       retries: 30
     restart: unless-stopped
 
-  # ---------------------------------------------------------------------------
-  # ШИНА СОБЫТИЙ. Redpanda — Kafka-совместимый брокер (без JVM, ~450 МБ).
-  # ---------------------------------------------------------------------------
   redpanda:
     image: redpandadata/redpanda:v24.2.7
     container_name: rag_redpanda
@@ -105,9 +83,7 @@ services:
       retries: 30
     restart: unless-stopped
 
-  # ---------------------------------------------------------------------------
-  # CDC. Debezium Server (Quarkus) читает WAL PostgreSQL -> пишет в Redpanda.
-  # ---------------------------------------------------------------------------
+
   debezium:
     image: quay.io/debezium/server:3.0.0.Final
     container_name: rag_debezium
@@ -125,9 +101,6 @@ services:
       - debezium_data:/debezium/data
     restart: unless-stopped
 
-  # ---------------------------------------------------------------------------
-  # LAKEHOUSE / объектное хранилище. bronze -> silver -> gold.
-  # ---------------------------------------------------------------------------
   minio:
     image: quay.io/minio/minio:latest
     container_name: rag_minio
@@ -162,9 +135,6 @@ services:
       exit 0;"
     restart: "no"
 
-  # ---------------------------------------------------------------------------
-  # ВЕКТОРНАЯ БД. Qdrant, индекс HNSW, payload-фильтры по ACL/версии/датам.
-  # ---------------------------------------------------------------------------
   qdrant:
     image: qdrant/qdrant:v1.12.4
     container_name: rag_qdrant
@@ -174,10 +144,6 @@ services:
       - qdrant:/qdrant/storage
     restart: unless-stopped
 
-  # ---------------------------------------------------------------------------
-  # Feature/кэш-стор. Кэш эмбеддингов и ответов по content_hash,
-  # онлайн-признаки для реаранкера (популярность документа и т.п.).
-  # ---------------------------------------------------------------------------
   redis:
     image: redis:7-alpine
     container_name: rag_redis
@@ -189,9 +155,6 @@ services:
       retries: 20
     restart: unless-stopped
 
-  # ---------------------------------------------------------------------------
-  # RAG API: гибридный поиск (вектор + BM25 + RRF + rerank) и ответ с цитатами.
-  # ---------------------------------------------------------------------------
   rag-api:
     build:
       context: ./services/rag
@@ -214,10 +177,6 @@ services:
       - "${RAG_API_PORT}:8000"
     restart: unless-stopped
 
-  # ---------------------------------------------------------------------------
-  # Batch-слой (Lambda): полный бэкфилл корпуса и переиндексация.
-  # Один прогон на старте + по расписанию внешним планировщиком (Airflow).
-  # ---------------------------------------------------------------------------
   pipeline-backfill:
     build:
       context: ./services/rag
@@ -237,11 +196,7 @@ services:
       SERVICE_ROLE: batch
     command: ["python", "-m", "ragpipe.ingest", "--mode", "backfill", "--wait-for-deps"]
     restart: "no"
-
-  # ---------------------------------------------------------------------------
-  # Speed-слой (Lambda): потребление CDC из Redpanda, SCD Type 2, постановка
-  # задач на переиндексацию. event-time, watermark, идемпотентный upsert.
-  # ---------------------------------------------------------------------------
+    
   cdc-consumer:
     build:
       context: ./services/rag
@@ -260,9 +215,7 @@ services:
     command: ["python", "-m", "ragpipe.cdc", "--loop"]
     restart: unless-stopped
 
-  # ---------------------------------------------------------------------------
-  # ПРОФИЛЬ search: OpenSearch (BM25) — продакшн-вариант лексического индекса.
-  # ---------------------------------------------------------------------------
+
   opensearch:
     image: opensearchproject/opensearch:2.17.1
     container_name: rag_opensearch
@@ -283,9 +236,7 @@ services:
       - ./infra/opensearch/opensearch.yml:/usr/share/opensearch/config/opensearch-lab.yml:ro
     restart: unless-stopped
 
-  # ---------------------------------------------------------------------------
-  # ПРОФИЛЬ ml: реальная модель эмбеддингов (multilingual-e5) через TEI.
-  # ---------------------------------------------------------------------------
+
   tei:
     image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.5
     container_name: rag_tei
@@ -297,9 +248,7 @@ services:
       - "8080:80"
     restart: unless-stopped
 
-  # ---------------------------------------------------------------------------
-  # ПРОФИЛЬ llm: генерация ответа локальной моделью (Ollama).
-  # ---------------------------------------------------------------------------
+
   ollama:
     image: ollama/ollama:latest
     container_name: rag_ollama
@@ -310,9 +259,6 @@ services:
       - ollama:/root/.ollama
     restart: unless-stopped
 
-  # ---------------------------------------------------------------------------
-  # ПРОФИЛЬ obs: наблюдаемость пайплайна и качества поиска.
-  # ---------------------------------------------------------------------------
   prometheus:
     image: prom/prometheus:v2.55.1
     container_name: rag_prometheus
