@@ -1,0 +1,350 @@
+# =============================================================================
+#  Практическая №2 — вариант 3: RAG + векторная БД
+#  Сервис поиска ответов по регламентам/инструкциям (PDF, DOCX, вики-страницы).
+#
+#  Профили (необязательные части стека):
+#    (без профиля)  ядро: источники -> CDC -> шина -> lakehouse -> векторный поиск -> API
+#    search         OpenSearch (BM25 для гибридного поиска, продакшн-вариант)
+#    ml             Text Embeddings Inference (реальная модель эмбеддингов)
+#    llm            Ollama (генерация ответа)
+#    obs            Prometheus + Grafana (наблюдаемость пайплайна и качества)
+#
+#  Запуск ядра:            docker compose up -d
+#  Запуск с ML и поиском:  docker compose --profile ml --profile search up -d
+# =============================================================================
+
+name: rag-doc-search
+
+x-rag-env: &rag-env
+  PG_HOST: postgres
+  PG_PORT: "5432"
+  PG_USER: ${POSTGRES_USER}
+  PG_PASSWORD: ${POSTGRES_PASSWORD}
+  PG_DB: ${POSTGRES_DB}
+  MINIO_ENDPOINT: http://minio:9000
+  MINIO_ACCESS_KEY: ${MINIO_ROOT_USER}
+  MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+  KAFKA_BOOTSTRAP: redpanda:29092
+  QDRANT_URL: http://qdrant:6333
+  REDIS_URL: redis://redis:6379/0
+  OPENSEARCH_URL: http://opensearch:9200
+  TEI_URL: http://tei:80
+  OLLAMA_URL: http://ollama:11434
+  EMBEDDING_BACKEND: ${EMBEDDING_BACKEND}
+  EMBEDDING_MODEL: ${EMBEDDING_MODEL}
+  EMBEDDING_DIM: ${EMBEDDING_DIM}
+  LEXICAL_BACKEND: ${LEXICAL_BACKEND}
+  LLM_MODEL: ${LLM_MODEL}
+  BUCKET_BRONZE: bronze
+  BUCKET_SILVER: silver
+  BUCKET_GOLD: gold
+  PYTHONUNBUFFERED: "1"
+
+services:
+
+  # ---------------------------------------------------------------------------
+  # ИСТОЧНИК 1 (источник + слой SCD2). PostgreSQL с pgvector.
+  # wal_level=logical нужен для логического декодирования (Debezium, pgoutput).
+  # ---------------------------------------------------------------------------
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: rag_postgres
+    command:
+      - postgres
+      - -c
+      - wal_level=logical
+      - -c
+      - max_replication_slots=8
+      - -c
+      - max_wal_senders=8
+      - -c
+      - shared_buffers=128MB
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      TZ: Europe/Moscow
+    ports:
+      - "${POSTGRES_HOST_PORT}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # ШИНА СОБЫТИЙ. Redpanda — Kafka-совместимый брокер (без JVM, ~450 МБ).
+  # ---------------------------------------------------------------------------
+  redpanda:
+    image: redpandadata/redpanda:v24.2.7
+    container_name: rag_redpanda
+    command:
+      - redpanda
+      - start
+      - --overprovisioned
+      - --smp=1
+      - --memory=512M
+      - --reserve-memory=0M
+      - --node-id=0
+      - --check=false
+      - --kafka-addr=INTERNAL://0.0.0.0:29092,EXTERNAL://0.0.0.0:9092
+      - --advertise-kafka-addr=INTERNAL://redpanda:29092,EXTERNAL://localhost:9092
+    ports:
+      - "${REDPANDA_KAFKA_PORT}:9092"
+      - "9644:9644"
+    volumes:
+      - redpanda:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -q 'Healthy:.*true'"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # CDC. Debezium Server (Quarkus) читает WAL PostgreSQL -> пишет в Redpanda.
+  # ---------------------------------------------------------------------------
+  debezium:
+    image: quay.io/debezium/server:3.0.0.Final
+    container_name: rag_debezium
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+    environment:
+      # sun.net.inetaddr.ttl=0 — не кэшировать DNS (иначе JVM держит старый IP
+      # контейнера redpanda после пересоздания сети/контейнеров).
+      JAVA_OPTS: "-Xms256m -Xmx384m -Dsun.net.inetaddr.ttl=0 -Dsun.net.inetaddr.negative.ttl=0"
+    volumes:
+      - ./infra/debezium/application.properties:/debezium/config/application.properties:ro
+      - debezium_data:/debezium/data
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # LAKEHOUSE / объектное хранилище. bronze -> silver -> gold.
+  # ---------------------------------------------------------------------------
+  minio:
+    image: quay.io/minio/minio:latest
+    container_name: rag_minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    ports:
+      - "${MINIO_API_PORT}:9000"
+      - "${MINIO_CONSOLE_PORT}:9001"
+    volumes:
+      - minio:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9000/minio/health/live || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  minio-init:
+    image: quay.io/minio/mc:latest
+    container_name: rag_minio_init
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 ${MINIO_ROOT_USER} ${MINIO_ROOT_PASSWORD};
+      mc mb -p local/bronze local/silver local/gold;
+      mc version enable local/silver || true;
+      echo 'buckets ready';
+      exit 0;"
+    restart: "no"
+
+  # ---------------------------------------------------------------------------
+  # ВЕКТОРНАЯ БД. Qdrant, индекс HNSW, payload-фильтры по ACL/версии/датам.
+  # ---------------------------------------------------------------------------
+  qdrant:
+    image: qdrant/qdrant:v1.12.4
+    container_name: rag_qdrant
+    ports:
+      - "${QDRANT_HTTP_PORT}:6333"
+    volumes:
+      - qdrant:/qdrant/storage
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Feature/кэш-стор. Кэш эмбеддингов и ответов по content_hash,
+  # онлайн-признаки для реаранкера (популярность документа и т.п.).
+  # ---------------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: rag_redis
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # RAG API: гибридный поиск (вектор + BM25 + RRF + rerank) и ответ с цитатами.
+  # ---------------------------------------------------------------------------
+  rag-api:
+    build:
+      context: ./services/rag
+    image: rag-doc-search/rag:lab2
+    container_name: rag_api
+    depends_on:
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+      minio:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      <<: *rag-env
+      SERVICE_ROLE: api
+    command: ["uvicorn", "ragpipe.api:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "${RAG_API_PORT}:8000"
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Batch-слой (Lambda): полный бэкфилл корпуса и переиндексация.
+  # Один прогон на старте + по расписанию внешним планировщиком (Airflow).
+  # ---------------------------------------------------------------------------
+  pipeline-backfill:
+    build:
+      context: ./services/rag
+    image: rag-doc-search/rag:lab2
+    container_name: rag_pipeline_backfill
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+      rag-api:
+        condition: service_started
+    environment:
+      <<: *rag-env
+      SERVICE_ROLE: batch
+    command: ["python", "-m", "ragpipe.ingest", "--mode", "backfill", "--wait-for-deps"]
+    restart: "no"
+
+  # ---------------------------------------------------------------------------
+  # Speed-слой (Lambda): потребление CDC из Redpanda, SCD Type 2, постановка
+  # задач на переиндексацию. event-time, watermark, идемпотентный upsert.
+  # ---------------------------------------------------------------------------
+  cdc-consumer:
+    build:
+      context: ./services/rag
+    image: rag-doc-search/rag:lab2
+    container_name: rag_cdc_consumer
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+      rag-api:
+        condition: service_started
+    environment:
+      <<: *rag-env
+      SERVICE_ROLE: stream
+    command: ["python", "-m", "ragpipe.cdc", "--loop"]
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # ПРОФИЛЬ search: OpenSearch (BM25) — продакшн-вариант лексического индекса.
+  # ---------------------------------------------------------------------------
+  opensearch:
+    image: opensearchproject/opensearch:2.17.1
+    container_name: rag_opensearch
+    profiles: ["search"]
+    environment:
+      discovery.type: single-node
+      plugins.security.disabled: "true"
+      bootstrap.memory_lock: "true"
+      OPENSEARCH_JAVA_OPTS: "-Xms512m -Xmx512m"
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+    ulimits:
+      memlock: { soft: -1, hard: -1 }
+      nofile: { soft: 65536, hard: 65536 }
+    ports:
+      - "${OPENSEARCH_PORT}:9200"
+    volumes:
+      - opensearch:/usr/share/opensearch/data
+      - ./infra/opensearch/opensearch.yml:/usr/share/opensearch/config/opensearch-lab.yml:ro
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # ПРОФИЛЬ ml: реальная модель эмбеддингов (multilingual-e5) через TEI.
+  # ---------------------------------------------------------------------------
+  tei:
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.5
+    container_name: rag_tei
+    profiles: ["ml"]
+    command: ["--model-id", "${EMBEDDING_MODEL}", "--port", "80", "--max-client-batch-size", "32"]
+    volumes:
+      - tei_cache:/data
+    ports:
+      - "8080:80"
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # ПРОФИЛЬ llm: генерация ответа локальной моделью (Ollama).
+  # ---------------------------------------------------------------------------
+  ollama:
+    image: ollama/ollama:latest
+    container_name: rag_ollama
+    profiles: ["llm"]
+    ports:
+      - "${OLLAMA_PORT}:11434"
+    volumes:
+      - ollama:/root/.ollama
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # ПРОФИЛЬ obs: наблюдаемость пайплайна и качества поиска.
+  # ---------------------------------------------------------------------------
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: rag_prometheus
+    profiles: ["obs"]
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "${PROMETHEUS_PORT}:9090"
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    container_name: rag_grafana
+    profiles: ["obs"]
+    depends_on: [prometheus]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana:/var/lib/grafana
+    ports:
+      - "${GRAFANA_PORT}:3000"
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redpanda:
+  minio:
+  qdrant:
+  debezium_data:
+  opensearch:
+  tei_cache:
+  ollama:
+  grafana:

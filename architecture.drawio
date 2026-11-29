@@ -1,0 +1,176 @@
+<mxfile host="app.diagrams.net" type="device" version="24.0.0">
+  <diagram id="rag-arch-v3" name="RAG + векторная БД">
+    <mxGraphModel dx="1400" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1500" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- ============ ПОЛОСЫ-СЛОИ (фоновые контейнеры) ============ -->
+        <mxCell id="bandA" value="1. ИСТОЧНИКИ ДАННЫХ" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f7fbf5;strokeColor=#82b366;dashed=1;dashPattern=8 4;verticalAlign=top;align=left;spacingLeft=10;spacingTop=6;fontSize=13;fontStyle=1;fontColor=#4d7a3f;" vertex="1" parent="1">
+          <mxGeometry x="30" y="40" width="1500" height="195" as="geometry" />
+        </mxCell>
+        <mxCell id="bandB" value="2. СБОР И ПЕРЕДАЧА ДАННЫХ — CDC и Batch (стриминг vs батч)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fdf5ec;strokeColor=#d79b00;dashed=1;dashPattern=8 4;verticalAlign=top;align=left;spacingLeft=10;spacingTop=6;fontSize=13;fontStyle=1;fontColor=#9c6a00;" vertex="1" parent="1">
+          <mxGeometry x="30" y="250" width="1500" height="190" as="geometry" />
+        </mxCell>
+        <mxCell id="bandC" value="3. LAKEHOUSE (MinIO: bronze → silver → gold)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fdfaee;strokeColor=#d6b656;dashed=1;dashPattern=8 4;verticalAlign=top;align=left;spacingLeft=10;spacingTop=6;fontSize=13;fontStyle=1;fontColor=#9c7c00;" vertex="1" parent="1">
+          <mxGeometry x="30" y="455" width="1500" height="170" as="geometry" />
+        </mxCell>
+        <mxCell id="bandD" value="4. ПОДГОТОВКА ДАННЫХ ДЛЯ LLM (RAG: ingestion → chunking → embedding)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f6f1f9;strokeColor=#9673a6;dashed=1;dashPattern=8 4;verticalAlign=top;align=left;spacingLeft=10;spacingTop=6;fontSize=13;fontStyle=1;fontColor=#6b4f80;" vertex="1" parent="1">
+          <mxGeometry x="30" y="640" width="1500" height="235" as="geometry" />
+        </mxCell>
+        <mxCell id="bandE" value="5. ХРАНИЛИЩА И ИНДЕКСЫ (векторная БД, лексический индекс, Feature Store)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#eef4fc;strokeColor=#6c8ebf;dashed=1;dashPattern=8 4;verticalAlign=top;align=left;spacingLeft=10;spacingTop=6;fontSize=13;fontStyle=1;fontColor=#4a6b93;" vertex="1" parent="1">
+          <mxGeometry x="30" y="890" width="1500" height="185" as="geometry" />
+        </mxCell>
+        <mxCell id="bandF" value="6. ПОИСК И ГЕНЕРАЦИЯ (RAG: retrieval → generation) + оценка качества" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fdf0ef;strokeColor=#b85450;dashed=1;dashPattern=8 4;verticalAlign=top;align=left;spacingLeft=10;spacingTop=6;fontSize=13;fontStyle=1;fontColor=#8f3b38;" vertex="1" parent="1">
+          <mxGeometry x="30" y="1090" width="1500" height="225" as="geometry" />
+        </mxCell>
+
+        <!-- ============ СЛОЙ 1: ИСТОЧНИКИ ============ -->
+        <mxCell id="src_sed" value="СЭД / ECM&#10;PostgreSQL&#10;(documents, document_versions,&#10;ACL, версия, срок действия)" style="rounded=1;whiteSpace=wrap;html=1;strokeWidth=2;fontSize=11;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="150" y="95" width="280" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="src_files" value="Файловое хранилище&#10;PDF / DOCX / сканы&#10;(S3-совместимое)" style="rounded=1;whiteSpace=wrap;html=1;strokeWidth=2;fontSize=11;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="480" y="95" width="220" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="src_wiki" value="Вики / Confluence&#10;страницы и&#10;база знаний" style="rounded=1;whiteSpace=wrap;html=1;strokeWidth=2;fontSize=11;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="750" y="95" width="210" height="110" as="geometry" />
+        </mxCell>
+
+        <!-- ============ СЛОЙ 2: СБОР ============ -->
+        <mxCell id="ing_cdc" value="Debezium CDC&#10;логическое декодирование WAL&#10;(pgoutput, REPLICA IDENTITY FULL)" style="rounded=1;whiteSpace=wrap;html=1;strokeWidth=2;fontSize=11;fillColor=#ffe6cc;strokeColor=#d79b00;" vertex="1" parent="1">
+          <mxGeometry x="150" y="300" width="250" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="ing_bus" value="Redpanda (Kafka API)&#10;шина событий&#10;топик dms.public.documents" style="rounded=1;whiteSpace=wrap;html=1;strokeWidth=2;fontSize=11;fillColor=#ffe6cc;strokeColor=#d79b00;" vertex="1" parent="1">
+          <mxGeometry x="430" y="300" width="240" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="ing_batch" value="Batch-планировщик&#10;(Airflow, расписание)&#10;backfill / reindex" style="rounded=1;whiteSpace=wrap;html=1;strokeWidth=2;fontSize=11;fillColor=#ffe6cc;strokeColor=#d79b00;" vertex="1" parent="1">
+          <mxGeometry x="710" y="300" width="230" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="ing_scanner" value="Сканер файлового&#10;хранилища&#10;(опрос S3, checksum)" style="rounded=1;whiteSpace=wrap;html=1;strokeWidth=2;fontSize=11;fillColor=#ffe6cc;strokeColor=#d79b00;" vertex="1" parent="1">
+          <mxGeometry x="970" y="300" width="230" height="110" as="geometry" />
+        </mxCell>
+
+        <!-- ============ СЛОЙ 3: LAKEHOUSE ============ -->
+        <mxCell id="lake_bronze" value="MinIO — BRONZE&#10;сырые PDF/DOCX,&#10;события CDC (JSON)" style="rounded=1;whiteSpace=wrap;html=1;strokeWidth=2;fontSize=11;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="250" y="500" width="230" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="lake_silver" value="MinIO — SILVER&#10;распарсенный текст, чанки (JSONL),&#10;versioning объектов" style="rounded=1;whiteSpace=wrap;html=1;strokeWidth=2;fontSize=11;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="530" y="500" width="230" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="lake_gold" value="MinIO — GOLD&#10;эмбеддинги, eval-наборы,&#10;агрегаты для аналитики" style="rounded=1;whiteSpace=wrap;html=1;strokeWidth=2;fontSize=11;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="810" y="500" width="230" height="100" as="geometry" />
+        </mxCell>
+
+        <!-- ============ СЛОЙ 4: ПОДГОТОВКА ДАННЫХ ДЛЯ LLM ============ -->
+        <mxCell id="proc_parse" value="Parsing / OCR&#10;pypdf, python-docx;&#10;tesseract (rus) для сканов" style="rounded=1;whiteSpace=wrap;html=1;strokeWidth=2;fontSize=11;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1">
+          <mxGeometry x="130" y="690" width="230" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="proc_chunk" value="Chunking&#10;структурный + рекурсивный;&#10;~800 токенов, overlap 15%" style="rounded=1;whiteSpace=wrap;html=1;strokeWidth=2;fontSize=11;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1">
+          <mxGeometry x="410" y="690" width="240" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="proc_embed" value="Embedding&#10;TEI multilingual-e5&#10;(хэш-fallback, 384 измерения)" style="rounded=1;whiteSpace=wrap;html=1;strokeWidth=2;fontSize=11;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1">
+          <mxGeometry x="700" y="690" width="230" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="proc_scd2" value="CDC-консьюмер (speed-слой Lambda)&#10;SCD Type 2 в dim_document&#10;история версий + постановка reindex" style="rounded=1;whiteSpace=wrap;html=1;strokeWidth=2;fontSize=11;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1">
+          <mxGeometry x="980" y="690" width="250" height="120" as="geometry" />
+        </mxCell>
+
+        <!-- ============ СЛОЙ 5: ХРАНИЛИЩА И ИНДЕКСЫ ============ -->
+        <mxCell id="st_qdrant" value="ВЕКТОРНАЯ БД — Qdrant&#10;индекс HNSW (m=16, ef_construct=200, COSINE)&#10;payload-фильтры: ACL, версия, дата, тип" style="rounded=1;whiteSpace=wrap;html=1;strokeWidth=3;fontSize=11;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="140" y="930" width="280" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="st_lexical" value="Лексический индекс&#10;OpenSearch BM25 /&#10;PostgreSQL FTS (russian)" style="rounded=1;whiteSpace=wrap;html=1;strokeWidth=2;fontSize=11;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="450" y="930" width="250" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="st_redis" value="Redis&#10;кэш эмбеддингов +&#10;Feature Store (онлайн-признаки)" style="rounded=1;whiteSpace=wrap;html=1;strokeWidth=2;fontSize=11;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="730" y="930" width="210" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="st_pgidx" value="PostgreSQL&#10;chunk_index (tsvector + GIN),&#10;reindex_queue, ingest_run, metrics" style="rounded=1;whiteSpace=wrap;html=1;strokeWidth=2;fontSize=11;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="970" y="930" width="260" height="120" as="geometry" />
+        </mxCell>
+
+        <!-- ============ СЛОЙ 6: ПОИСК И ГЕНЕРАЦИЯ ============ -->
+        <mxCell id="srv_hybrid" value="Гибридный поиск (retrieval)&#10;Dense top-50 + BM25 top-50&#10;RRF (k=60) → cross-encoder rerank" style="rounded=1;whiteSpace=wrap;html=1;strokeWidth=3;fontSize=11;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="140" y="1150" width="250" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="srv_llm" value="Генерация ответа&#10;Ollama qwen2.5:3b&#10;(extractive-fallback)" style="rounded=1;whiteSpace=wrap;html=1;strokeWidth=2;fontSize=11;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="420" y="1150" width="230" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="srv_api" value="RAG API (FastAPI)&#10;/search /answer /feedback&#10;/documents/{id}/history" style="rounded=1;whiteSpace=wrap;html=1;strokeWidth=3;fontSize=11;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="680" y="1150" width="220" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="srv_user" value="Сотрудник&#10;(портал / чат)&#10;вопрос и оценка ответа" style="rounded=1;whiteSpace=wrap;html=1;strokeWidth=2;fontSize=11;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="930" y="1160" width="180" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="srv_eval" value="Оценка качества поиска&#10;Recall@k, MRR, nDCG@k&#10;(eval_golden → eval_result)" style="rounded=1;whiteSpace=wrap;html=1;strokeWidth=2;fontSize=11;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="1140" y="1160" width="200" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="srv_obs" value="Наблюдаемость&#10;Prometheus + Grafana&#10;лаг CDC, recall, latency" style="rounded=1;whiteSpace=wrap;html=1;strokeWidth=2;fontSize=11;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="1">
+          <mxGeometry x="1360" y="1160" width="170" height="110" as="geometry" />
+        </mxCell>
+
+        <!-- ============ ЛЕГЕНДА ============ -->
+        <mxCell id="lg_t" value="ЛЕГЕНДА:" style="text;html=1;fontSize=12;fontStyle=1;align=left;" vertex="1" parent="1">
+          <mxGeometry x="30" y="1345" width="90" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="lg1" value="Источники" style="rounded=1;whiteSpace=wrap;html=1;fontSize=10;fillColor=#d5e8d4;strokeColor=#82b366;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="120" y="1345" width="150" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="lg2" value="Сбор / CDC" style="rounded=1;whiteSpace=wrap;html=1;fontSize=10;fillColor=#ffe6cc;strokeColor=#d79b00;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="280" y="1345" width="150" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="lg3" value="Lakehouse" style="rounded=1;whiteSpace=wrap;html=1;fontSize=10;fillColor=#fff2cc;strokeColor=#d6b656;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="440" y="1345" width="150" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="lg4" value="Подготовка данных" style="rounded=1;whiteSpace=wrap;html=1;fontSize=10;fillColor=#e1d5e7;strokeColor=#9673a6;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="600" y="1345" width="170" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="lg5" value="Хранилища и индексы" style="rounded=1;whiteSpace=wrap;html=1;fontSize=10;fillColor=#dae8fc;strokeColor=#6c8ebf;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="780" y="1345" width="180" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="lg6" value="Поиск / генерация" style="rounded=1;whiteSpace=wrap;html=1;fontSize=10;fillColor=#f8cecc;strokeColor=#b85450;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="970" y="1345" width="170" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="lg7" value="Наблюдаемость" style="rounded=1;whiteSpace=wrap;html=1;fontSize=10;fillColor=#f5f5f5;strokeColor=#666666;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="1150" y="1345" width="150" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="lg8" value="Тройная рамка = ключевой блок RAG (векторная БД, гибридный retrieval, API)" style="text;html=1;fontSize=10;fontStyle=2;align=left;fontColor=#555555;" vertex="1" parent="1">
+          <mxGeometry x="1320" y="1345" width="220" height="30" as="geometry" />
+        </mxCell>
+
+        <!-- ============ РЁБРА (стрелки с подписями) ============ -->
+        <mxCell id="e1" value="логический WAL&#10;(INSERT/UPDATE/DELETE)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;fontSize=10;strokeColor=#4d7a3f;" edge="1" parent="1" source="src_sed" target="ing_cdc"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e2" value="новые PDF/DOCX&#10;(опрос S3)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;fontSize=10;strokeColor=#4d7a3f;" edge="1" parent="1" source="src_files" target="ing_scanner"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e3" value="страницы (API)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;fontSize=10;strokeColor=#4d7a3f;" edge="1" parent="1" source="src_wiki" target="ing_batch"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e4" value="CDC-события&#10;(pgoutput → JSON)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;fontSize=10;strokeColor=#9c6a00;" edge="1" parent="1" source="ing_cdc" target="ing_bus"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e5" value="поток сырых событий" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;fontSize=10;strokeColor=#9c6a00;" edge="1" parent="1" source="ing_bus" target="lake_bronze"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e6" value="файлы и метаданные" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;fontSize=10;strokeColor=#9c6a00;" edge="1" parent="1" source="ing_scanner" target="lake_bronze"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e7" value="полный backfill&#10;корпуса" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;fontSize=10;strokeColor=#9c6a00;" edge="1" parent="1" source="ing_batch" target="lake_bronze"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e8" value="сырой документ" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;fontSize=10;strokeColor=#9c7c00;" edge="1" parent="1" source="lake_bronze" target="proc_parse"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e9" value="текст + карта&#10;страниц" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;fontSize=10;strokeColor=#6b4f80;" edge="1" parent="1" source="proc_parse" target="proc_chunk"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e10" value="чанки&#10;~800 токенов" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;fontSize=10;strokeColor=#6b4f80;" edge="1" parent="1" source="proc_chunk" target="proc_embed"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e11" value="чанки (JSONL)&#10;+ версия" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;fontSize=10;strokeColor=#6b4f80;" edge="1" parent="1" source="proc_chunk" target="lake_silver"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e12" value="dense-векторы&#10;(384)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;fontSize=10;strokeColor=#4a6b93;" edge="1" parent="1" source="proc_embed" target="st_qdrant"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e13" value="эмбеддинги&#10;и витрины" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;fontSize=10;strokeColor=#6b4f80;" edge="1" parent="1" source="proc_embed" target="lake_gold"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e14" value="текст чанка&#10;(sparse, BM25)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;fontSize=10;strokeColor=#4a6b93;" edge="1" parent="1" source="proc_chunk" target="st_lexical"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e15" value="tsvector +&#10;reindex_queue" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;fontSize=10;strokeColor=#4a6b93;" edge="1" parent="1" source="proc_chunk" target="st_pgidx"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e16" value="CDC-события&#10;(event-time, watermark)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;fontSize=10;strokeColor=#6b4f80;" edge="1" parent="1" source="ing_bus" target="proc_scd2"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e17" value="задача&#10;на переиндексацию" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;fontSize=10;strokeColor=#4a6b93;" edge="1" parent="1" source="proc_scd2" target="st_pgidx"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e18" value="upsert / delete&#10;версии" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;fontSize=10;strokeColor=#4a6b93;" edge="1" parent="1" source="proc_scd2" target="st_qdrant"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e19" value="кэш эмбеддингов&#10;(hit/miss)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;fontSize=10;strokeColor=#4a6b93;" edge="1" parent="1" source="st_redis" target="proc_embed"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e20" value="dense top-50" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;fontSize=10;strokeColor=#8f3b38;" edge="1" parent="1" source="st_qdrant" target="srv_hybrid"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e21" value="BM25 top-50" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;fontSize=10;strokeColor=#8f3b38;" edge="1" parent="1" source="st_lexical" target="srv_hybrid"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e22" value="онлайн-признаки&#10;(для rerank)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;fontSize=10;strokeColor=#8f3b38;" edge="1" parent="1" source="st_redis" target="srv_hybrid"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e23" value="вопрос / feedback" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;fontSize=10;strokeColor=#4d7a3f;" edge="1" parent="1" source="srv_user" target="srv_api"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e24" value="запрос + фильтры ACL" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;fontSize=10;strokeColor=#8f3b38;" edge="1" parent="1" source="srv_api" target="srv_hybrid"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e25" value="top-k чанки + скоры" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;fontSize=10;strokeColor=#8f3b38;" edge="1" parent="1" source="srv_hybrid" target="srv_llm"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e26" value="ответ с цитатами [1..k]" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;fontSize=10;strokeColor=#8f3b38;" edge="1" parent="1" source="srv_llm" target="srv_api"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e27" value="ответ + ссылки&#10;на источники" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;fontSize=10;strokeColor=#4d7a3f;" edge="1" parent="1" source="srv_api" target="srv_user"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e28" value="золотой набор&#10;вопросов" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;fontSize=10;strokeColor=#9c7c00;" edge="1" parent="1" source="lake_gold" target="srv_eval"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e29" value="Recall@k, MRR, nDCG" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;fontSize=10;strokeColor=#8f3b38;" edge="1" parent="1" source="srv_eval" target="srv_api"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e30" value="метрики /metrics" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;fontSize=10;strokeColor=#666666;" edge="1" parent="1" source="srv_api" target="srv_obs"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e31" value="лог прогонов и лаг" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;fontSize=10;strokeColor=#666666;" edge="1" parent="1" source="st_pgidx" target="srv_obs"><mxGeometry relative="1" as="geometry" /></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

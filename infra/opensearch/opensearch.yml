@@ -1,0 +1,14 @@
+# =============================================================================
+#  OpenSearch (профиль search) — лексический канал гибридного поиска (BM25).
+#  Конфиг лабораторный: один узел, демо-плагин безопасности отключён.
+#  Прод-вариант: 3 ноды, security включён, индекс reg_chunks с шардами по времени.
+# =============================================================================
+cluster.name: rag-lab
+node.name: rag-node-1
+network.host: 0.0.0.0
+discovery.type: single-node
+plugins.security.disabled: true
+bootstrap.memory_lock: true
+action.auto_create_index: "reg_chunks*,feedback*"
+
+# Индекс reg_chunks создаётся сервисом ragpipe (mapping ru-analyzer + kNN-поля)
